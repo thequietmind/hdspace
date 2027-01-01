@@ -65,7 +65,9 @@ impl DonutImages {
         }
     }
 
-    /// Leaves `text` uncovered, since an image replaces any text beneath it.
+    /// Centers the ring on `text`, which stays uncovered because an image replaces any
+    /// text beneath it. The ring is one column narrower than `area`, to leave room for
+    /// moving it half a column.
     pub fn render(&mut self, used_ratio: f64, text: Rect, area: Rect, buf: &mut Buffer) {
         let Some(cell_size) = self.cell_size else {
             return;
@@ -126,6 +128,7 @@ fn draw_pieces(key: DonutKey, cell_size: CellSize) -> Vec<Piece> {
         rows: key.rows,
         cell_width: (cell_size.width * scale).round() as u32,
         cell_height: (cell_size.height * scale).round() as u32,
+        center_column: f64::from(key.text.x) + f64::from(key.text.width) / 2.0,
         used_ratio: f64::from(key.ratio_step) / RATIO_STEPS,
         backdrop: key.backdrop,
     };
@@ -216,6 +219,7 @@ struct DonutImage {
     rows: u16,
     cell_width: u32,
     cell_height: u32,
+    center_column: f64,
     used_ratio: f64,
     backdrop: Option<[u8; 3]>,
 }
@@ -251,9 +255,10 @@ impl DonutImage {
 
     /// Returns a color and opacity, with edges blended over one pixel.
     fn pixel(&self, x: u32, y: u32) -> [u8; 4] {
-        let center_x = f64::from(u32::from(self.columns) * self.cell_width) / 2.0;
+        let center_x = self.center_column * f64::from(self.cell_width);
         let center_y = f64::from(u32::from(self.rows) * self.cell_height) / 2.0;
-        let radius = center_x.min(center_y);
+        let ring_width = f64::from(u32::from(self.columns - 1) * self.cell_width);
+        let radius = (ring_width / 2.0).min(center_y);
         let (dx, dy) = (f64::from(x) + 0.5 - center_x, f64::from(y) + 0.5 - center_y);
         let distance = dx.hypot(dy);
         let opacity =
@@ -316,6 +321,7 @@ mod tests {
             rows: 20,
             cell_width: 8,
             cell_height: 18,
+            center_column: 20.0,
             used_ratio,
             backdrop: None,
         }
@@ -357,9 +363,13 @@ mod tests {
 
     fn rendered_pixels(background: Color) -> Vec<[u8; 4]> {
         let area = Rect::new(0, 0, 20, 10);
+        pixels_above_text(background, Rect::new(8, 4, 3, 1), area)
+    }
+
+    fn pixels_above_text(background: Color, text: Rect, area: Rect) -> Vec<[u8; 4]> {
         let mut buf = Buffer::empty(area);
         buf.set_style(area, Style::new().bg(background));
-        DonutImages::new(Some(CELL_SIZE)).render(0.5, Rect::new(8, 4, 3, 1), area, &mut buf);
+        DonutImages::new(Some(CELL_SIZE)).render(0.5, text, area, &mut buf);
 
         let (_, image) = buf[(0, 0)].symbol().rsplit_once(':').unwrap();
         let (encoded, _) = image.split_once('\x07').unwrap();
@@ -370,6 +380,26 @@ mod tests {
         let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
         reader.next_frame(&mut pixels).unwrap();
         pixels.as_chunks::<4>().0.to_vec()
+    }
+
+    #[test]
+    fn ring_is_centered_on_text_of_any_width() {
+        let area = Rect::new(0, 0, 11, 5);
+        let pixels_per_column = CELL_SIZE.width as usize * RETINA_SCALE as usize;
+        let row_length = usize::from(area.width) * pixels_per_column;
+        let ring_edges = |text| {
+            let pixels = pixels_above_text(Color::Reset, text, area);
+            let columns = || (0..pixels.len()).filter(|&i| pixels[i][3] > 0);
+            let left = columns().map(|i| i % row_length).min().unwrap();
+            let right = columns().map(|i| i % row_length).max().unwrap() + 1;
+            (left, right)
+        };
+
+        let (left, right) = ring_edges(Rect::new(4, 2, 3, 1));
+        assert_eq!(left + right, 11 * pixels_per_column);
+        let (even_left, even_right) = ring_edges(Rect::new(4, 2, 4, 1));
+        assert_eq!(even_left + even_right, 12 * pixels_per_column);
+        assert_eq!(right - left, even_right - even_left);
     }
 
     #[test]

@@ -258,7 +258,14 @@ fn render_tile(
     };
     match glyphs {
         Some(glyphs) => Donut { used_ratio, glyphs }.render(donut, buf),
-        None => images.render(used_ratio, text, donut, buf),
+        None => {
+            let area = Rect {
+                x: donut.x - 1,
+                width: donut.width + 1,
+                ..donut
+            };
+            images.render(used_ratio, text, area, buf);
+        }
     }
 
     let caption_area = text_row(donut.bottom());
@@ -537,6 +544,41 @@ mod tests {
         assert!(screen.contains('⣿'));
         assert!(screen.contains("smooth needs iTerm2/WezTerm"));
         assert!(screen.contains("q: quit"));
+    }
+
+    #[test]
+    fn smooth_donuts_extend_evenly_around_the_percentage() {
+        let settings = Settings {
+            view: View::Donuts,
+            bars: BarStyle::Solid,
+            donuts: DonutStyle::Smooth,
+            background: Background::Black,
+        };
+        let cell_size = CellSize {
+            width: 1.0,
+            height: 2.0,
+        };
+        let area = Rect::new(0, 0, 150, 9);
+        let mut buf = Buffer::empty(area);
+        let mut images = DonutImages::new(Some(cell_size));
+        render(&drives(1), &settings, &mut images, area, &mut buf);
+
+        let row = buf
+            .content
+            .chunks(usize::from(area.width))
+            .find(|row| row.iter().any(|cell| cell.symbol() == "%"))
+            .unwrap();
+        let percentage = row.iter().position(|cell| cell.symbol() == "8").unwrap();
+        let image_columns = |cells: &[ratatui::buffer::Cell]| {
+            cells
+                .iter()
+                .filter(|cell| cell.diff_option != CellDiffOption::None)
+                .count()
+        };
+        assert_eq!(
+            image_columns(&row[..percentage]),
+            image_columns(&row[percentage..])
+        );
     }
 
     #[test]
