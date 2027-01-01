@@ -12,6 +12,7 @@ use crate::text::{MUTED, format_bytes, format_percent, usage_style};
 const NAME_ROWS: u16 = 1;
 const CAPTION_ROWS: u16 = 1;
 const GAP_ROWS: u16 = 1;
+const EXTRA_TABLE_GAP_ROWS: u16 = 2;
 const GAP_COLUMNS: u16 = 2;
 const MIN_DONUT_ROWS: u16 = 6;
 
@@ -111,8 +112,10 @@ fn render_both(drives: &[Drive], area: Rect, buf: &mut Buffer) -> bool {
         return false;
     }
 
+    let spare_rows = space_for_donuts.height - grid.height();
     let [donut_area, table_area] = Layout::vertical([grid.height(), table_rows])
         .flex(Flex::Center)
+        .spacing(spare_rows.min(EXTRA_TABLE_GAP_ROWS))
         .areas(area);
     render_grid(drives, &grid, donut_area, buf);
     table.render(table_area, buf);
@@ -352,7 +355,7 @@ mod tests {
             .collect();
         let row_with = |text: &str| rows.iter().position(|row| row.contains(text)).unwrap();
 
-        assert_eq!(row_with("╭") - row_with("4.2 TB of 5.0 TB"), 2);
+        assert_eq!(row_with("╭") - row_with("4.2 TB of 5.0 TB"), 4);
 
         let blank_above = row_with("Drive0");
         let blank_below = row_with("hdspace") - row_with("╰") - 1;
