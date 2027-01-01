@@ -3,7 +3,7 @@ use ratatui::style::{Color, Style};
 use crate::donut::gradient_color;
 use crate::drives::Drive;
 
-pub const MUTED: Color = Color::Rgb(140, 145, 165);
+pub const MUTED: Color = Color::Rgb(146, 146, 146);
 
 pub fn usage_style(drive: &Drive) -> Style {
     Style::new().fg(gradient_color(drive.used_ratio())).bold()

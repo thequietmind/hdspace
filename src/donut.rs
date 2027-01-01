@@ -10,7 +10,7 @@ pub const DOTS_PER_COLUMN: u16 = 2;
 pub const DOTS_PER_ROW: u16 = 4;
 pub const HOLE_RATIO: f64 = 0.62;
 
-pub const FREE_RGB: [u8; 3] = [68, 71, 90];
+pub const FREE_RGB: [u8; 3] = [64, 64, 64];
 pub const FREE_COLOR: Color = Color::Rgb(FREE_RGB[0], FREE_RGB[1], FREE_RGB[2]);
 const GRADIENT: [(f64, [u8; 3]); 3] = [
     (0.0, [80, 220, 140]),
