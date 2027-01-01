@@ -1,5 +1,5 @@
 use ratatui::buffer::Buffer;
-use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::layout::{Flex, Layout, Rect};
 use ratatui::style::{Styled, Stylize};
 use ratatui::text::Line;
 use ratatui::widgets::Widget;
@@ -36,6 +36,12 @@ struct Grid {
     columns: u16,
     rows: u16,
     donut_rows: u16,
+}
+
+impl Grid {
+    fn height(&self) -> u16 {
+        self.rows * (NAME_ROWS + self.donut_rows + CAPTION_ROWS + GAP_ROWS)
+    }
 }
 
 pub fn render(drives: &[Drive], view: View, area: Rect, buf: &mut Buffer) {
@@ -95,14 +101,20 @@ fn render_both(drives: &[Drive], area: Rect, buf: &mut Buffer) -> bool {
     let Some(table) = DriveTable::fitting(drives, area.width, area.height) else {
         return false;
     };
-    let [donut_area, table_area] = Layout::vertical([
-        Constraint::Fill(1),
-        Constraint::Length(table.height() as u16),
-    ])
-    .areas(area);
-    if !render_donuts(drives, donut_area, buf) {
+    let table_rows = table.height() as u16;
+    let space_for_donuts = Rect {
+        height: area.height - table_rows,
+        ..area
+    };
+    let grid = best_grid(drives.len() as u16, space_for_donuts);
+    if grid.donut_rows < MIN_DONUT_ROWS {
         return false;
     }
+
+    let [donut_area, table_area] = Layout::vertical([grid.height(), table_rows])
+        .flex(Flex::Center)
+        .areas(area);
+    render_grid(drives, &grid, donut_area, buf);
     table.render(table_area, buf);
     true
 }
@@ -326,6 +338,25 @@ mod tests {
         let screen = screen(&drives(6), View::Both, 150, 45);
         assert_eq!(screen.matches('[').count(), 6);
         assert_eq!(screen.matches("4.2 TB of 5.0 TB").count(), 6);
+    }
+
+    #[test]
+    fn both_view_centers_donuts_and_table_as_a_group() {
+        let (width, height) = (243, 59);
+        let screen: Vec<char> = screen(&drives(5), View::Both, width, height)
+            .chars()
+            .collect();
+        let rows: Vec<String> = screen
+            .chunks(usize::from(width))
+            .map(String::from_iter)
+            .collect();
+        let row_with = |text: &str| rows.iter().position(|row| row.contains(text)).unwrap();
+
+        assert_eq!(row_with("╭") - row_with("4.2 TB of 5.0 TB"), 2);
+
+        let blank_above = row_with("Drive0");
+        let blank_below = row_with("hdspace") - row_with("╰") - 1;
+        assert!(blank_above.abs_diff(blank_below) <= 1);
     }
 
     #[test]
