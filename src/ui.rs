@@ -5,8 +5,9 @@ use ratatui::style::{Styled, Stylize};
 use ratatui::text::Line;
 use ratatui::widgets::Widget;
 
-use crate::donut::{DOTS_PER_COLUMN, DOTS_PER_ROW, Donut, DonutStyle, HOLE_RATIO};
+use crate::donut::{DOTS_PER_COLUMN, DOTS_PER_ROW, Donut, DonutStyle, Glyphs, HOLE_RATIO};
 use crate::drives::Drive;
+use crate::images::DonutImages;
 use crate::settings::Settings;
 use crate::table::DriveTable;
 use crate::text::{MUTED, format_bytes, format_percent, usage_style};
@@ -47,7 +48,13 @@ impl Grid {
     }
 }
 
-pub fn render(drives: &[Drive], settings: &Settings, area: Rect, buf: &mut Buffer) {
+pub fn render(
+    drives: &[Drive],
+    settings: &Settings,
+    images: &mut DonutImages,
+    area: Rect,
+    buf: &mut Buffer,
+) {
     if area.is_empty() {
         return;
     }
@@ -60,7 +67,7 @@ pub fn render(drives: &[Drive], settings: &Settings, area: Rect, buf: &mut Buffe
         height: 1,
         ..area
     };
-    Line::from(help_text(area.width))
+    Line::from(help_text(settings, images, area.width))
         .fg(MUTED)
         .centered()
         .render(footer, buf);
@@ -71,10 +78,11 @@ pub fn render(drives: &[Drive], settings: &Settings, area: Rect, buf: &mut Buffe
     }
 
     let rendered = match settings.view {
-        View::Donuts => render_donuts(drives, settings, body, buf),
+        View::Donuts => render_donuts(drives, settings, images, body, buf),
         View::Table => render_table(drives, settings, body, buf),
         View::Both => {
-            render_both(drives, settings, body, buf) || render_table(drives, settings, body, buf)
+            render_both(drives, settings, images, body, buf)
+                || render_table(drives, settings, body, buf)
         }
     };
     if !rendered {
@@ -82,10 +90,15 @@ pub fn render(drives: &[Drive], settings: &Settings, area: Rect, buf: &mut Buffe
     }
 }
 
-fn help_text(width: u16) -> &'static str {
+fn help_text(settings: &Settings, images: &DonutImages, width: u16) -> &'static str {
+    const NO_IMAGES: &str = "smooth donuts need iTerm2 or WezTerm, showing dots · d: donuts";
     const FULL: &str = "hdspace · t: view · b: bars · d: donuts · q: quit";
     const SHORT: &str = "hdspace · t: view · q: quit";
-    if FULL.chars().count() <= usize::from(width) {
+
+    let fits = |text: &str| text.chars().count() <= usize::from(width);
+    if settings.donuts == DonutStyle::Smooth && !images.is_supported() && fits(NO_IMAGES) {
+        NO_IMAGES
+    } else if fits(FULL) {
         FULL
     } else {
         SHORT
@@ -93,12 +106,18 @@ fn help_text(width: u16) -> &'static str {
 }
 
 /// Returns `false` without drawing when the donuts do not fit.
-fn render_donuts(drives: &[Drive], settings: &Settings, area: Rect, buf: &mut Buffer) -> bool {
+fn render_donuts(
+    drives: &[Drive],
+    settings: &Settings,
+    images: &mut DonutImages,
+    area: Rect,
+    buf: &mut Buffer,
+) -> bool {
     let grid = best_grid(drives.len() as u16, area);
     if grid.donut_rows < MIN_DONUT_ROWS {
         return false;
     }
-    render_grid(drives, &grid, settings.donuts, area, buf);
+    render_grid(drives, &grid, settings.donuts, images, area, buf);
     true
 }
 
@@ -112,7 +131,13 @@ fn render_table(drives: &[Drive], settings: &Settings, area: Rect, buf: &mut Buf
 }
 
 /// Returns `false` without drawing when the donuts and table do not both fit.
-fn render_both(drives: &[Drive], settings: &Settings, area: Rect, buf: &mut Buffer) -> bool {
+fn render_both(
+    drives: &[Drive],
+    settings: &Settings,
+    images: &mut DonutImages,
+    area: Rect,
+    buf: &mut Buffer,
+) -> bool {
     let Some(table) = DriveTable::fitting(drives, settings.bars, area.width, area.height) else {
         return false;
     };
@@ -131,7 +156,7 @@ fn render_both(drives: &[Drive], settings: &Settings, area: Rect, buf: &mut Buff
         .flex(Flex::Center)
         .spacing(spare_rows.min(EXTRA_TABLE_GAP_ROWS))
         .areas(area);
-    render_grid(drives, &grid, settings.donuts, donut_area, buf);
+    render_grid(drives, &grid, settings.donuts, images, donut_area, buf);
     table.render(table_area, buf);
     true
 }
@@ -154,7 +179,14 @@ fn best_grid(count: u16, area: Rect) -> Grid {
         .expect("there is at least one drive")
 }
 
-fn render_grid(drives: &[Drive], grid: &Grid, style: DonutStyle, area: Rect, buf: &mut Buffer) {
+fn render_grid(
+    drives: &[Drive],
+    grid: &Grid,
+    style: DonutStyle,
+    images: &mut DonutImages,
+    area: Rect,
+    buf: &mut Buffer,
+) {
     let tile_width = area.width / grid.columns;
     let tile_height = area.height / grid.rows;
 
@@ -167,12 +199,19 @@ fn render_grid(drives: &[Drive], grid: &Grid, style: DonutStyle, area: Rect, buf
                 tile_width,
                 tile_height,
             );
-            render_tile(drive, grid.donut_rows, style, tile, buf);
+            render_tile(drive, grid.donut_rows, style, images, tile, buf);
         }
     }
 }
 
-fn render_tile(drive: &Drive, donut_rows: u16, style: DonutStyle, tile: Rect, buf: &mut Buffer) {
+fn render_tile(
+    drive: &Drive,
+    donut_rows: u16,
+    style: DonutStyle,
+    images: &mut DonutImages,
+    tile: Rect,
+    buf: &mut Buffer,
+) {
     let donut_columns = donut_rows * DOTS_PER_ROW / DOTS_PER_COLUMN;
     let content_rows = NAME_ROWS + donut_rows + CAPTION_ROWS;
     let top = tile.y + (tile.height - content_rows) / 2;
@@ -189,12 +228,17 @@ fn render_tile(drive: &Drive, donut_rows: u16, style: DonutStyle, tile: Rect, bu
         donut_columns,
         donut_rows,
     );
-    Donut {
-        used_ratio: drive.used_ratio(),
-        style,
+    let text = render_center(drive, donut, buf);
+    let used_ratio = drive.used_ratio();
+    let glyphs = match style {
+        DonutStyle::Smooth if images.is_supported() => None,
+        DonutStyle::Dots | DonutStyle::Smooth => Some(Glyphs::Braille),
+        DonutStyle::Solid => Some(Glyphs::Quadrants),
+    };
+    match glyphs {
+        Some(glyphs) => Donut { used_ratio, glyphs }.render(donut, buf),
+        None => images.render(used_ratio, text, donut, buf),
     }
-    .render(donut, buf);
-    render_center(drive, donut, buf);
 
     let caption_area = text_row(donut.bottom());
     Line::from(caption(drive, caption_area.width))
@@ -216,40 +260,31 @@ fn caption(drive: &Drive, width: u16) -> String {
     .unwrap_or_else(|| format!("{} free", format_bytes(drive.free_bytes)))
 }
 
-fn render_center(drive: &Drive, donut: Rect, buf: &mut Buffer) {
-    let percent = Line::from(format_percent(drive).set_style(usage_style(drive))).centered();
-    let free = Line::from(format!("{} free", format_bytes(drive.free_bytes))).centered();
-    let middle = donut.y + (donut.height - 1) / 2;
+/// Returns the area that the text takes up.
+fn render_center(drive: &Drive, donut: Rect, buf: &mut Buffer) -> Rect {
+    let percent = Line::from(format_percent(drive).set_style(usage_style(drive)));
+    let free = Line::from(format!("{} free", format_bytes(drive.free_bytes)));
     let hole_columns = (f64::from(donut.width) * HOLE_RATIO) as usize;
 
     // The hole narrows away from its middle row, so text needs a margin.
-    if free.width() + 4 <= hole_columns {
-        percent.render(
-            Rect {
-                y: middle,
-                height: 1,
-                ..donut
-            },
-            buf,
-        );
-        free.render(
-            Rect {
-                y: middle + 1,
-                height: 1,
-                ..donut
-            },
-            buf,
-        );
+    let lines = if free.width() + 4 <= hole_columns {
+        vec![percent, free]
     } else {
-        percent.render(
-            Rect {
-                y: middle,
-                height: 1,
-                ..donut
-            },
-            buf,
-        );
-    }
+        vec![percent]
+    };
+
+    let middle = donut.y + (donut.height - 1) / 2;
+    lines
+        .into_iter()
+        .zip(middle..)
+        .map(|(line, y)| {
+            let width = line.width() as u16;
+            let area = Rect::new(donut.x + (donut.width - width) / 2, y, width, 1);
+            line.render(area, buf);
+            area
+        })
+        .reduce(Rect::union)
+        .expect("the percentage is always shown")
 }
 
 fn render_list(drives: &[Drive], area: Rect, buf: &mut Buffer) {
@@ -266,7 +301,9 @@ fn render_list(drives: &[Drive], area: Rect, buf: &mut Buffer) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::images::CellSize;
     use crate::table::BarStyle;
+    use ratatui::buffer::CellDiffOption;
 
     fn drives(count: usize) -> Vec<Drive> {
         (0..count)
@@ -286,7 +323,13 @@ mod tests {
             bars: BarStyle::Hash,
             donuts: DonutStyle::Dots,
         };
-        render(drives, &settings, area, &mut buf);
+        render(
+            drives,
+            &settings,
+            &mut DonutImages::new(None),
+            area,
+            &mut buf,
+        );
         buf.content.iter().map(|cell| cell.symbol()).collect()
     }
 
@@ -307,7 +350,7 @@ mod tests {
         let mut ring = Buffer::empty(area);
         Donut {
             used_ratio: drive.used_ratio(),
-            style: DonutStyle::Dots,
+            glyphs: Glyphs::Braille,
         }
         .render(area, &mut ring);
 
@@ -396,6 +439,55 @@ mod tests {
         let views = [View::Donuts, View::Table, View::Both, View::Donuts];
         for pair in views.windows(2) {
             assert_eq!(pair[0].next(), pair[1]);
+        }
+    }
+
+    #[test]
+    fn smooth_donuts_fall_back_to_dots_and_say_why() {
+        let settings = Settings {
+            view: View::Donuts,
+            bars: BarStyle::Hash,
+            donuts: DonutStyle::Smooth,
+        };
+        let area = Rect::new(0, 0, 100, 30);
+        let mut buf = Buffer::empty(area);
+        render(
+            &drives(2),
+            &settings,
+            &mut DonutImages::new(None),
+            area,
+            &mut buf,
+        );
+        let screen: String = buf.content.iter().map(|cell| cell.symbol()).collect();
+        assert!(screen.contains('⣿'));
+        assert!(screen.contains("smooth donuts need iTerm2"));
+    }
+
+    #[test]
+    fn smooth_donuts_keep_their_text_at_any_size() {
+        let settings = Settings {
+            view: View::Both,
+            bars: BarStyle::Solid,
+            donuts: DonutStyle::Smooth,
+        };
+        let cell_size = CellSize {
+            width: 1.0,
+            height: 2.0,
+        };
+        for (width, height) in [(80, 24), (100, 30), (243, 59)] {
+            let area = Rect::new(0, 0, width, height);
+            let mut buf = Buffer::empty(area);
+            let mut images = DonutImages::new(Some(cell_size));
+            render(&drives(5), &settings, &mut images, area, &mut buf);
+
+            let visible: String = buf
+                .content
+                .iter()
+                .filter(|cell| cell.diff_option == CellDiffOption::None)
+                .map(|cell| cell.symbol())
+                .collect();
+            assert_eq!(visible.matches("84%").count(), 10, "{width}x{height}");
+            assert!(!visible.contains('⣿'));
         }
     }
 }

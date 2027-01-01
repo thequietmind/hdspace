@@ -22,7 +22,7 @@ Install it as a command you can run from anywhere:
 cargo install --path .
 ```
 
-Press `t` to switch between donuts, a table, and both. Press `b` or `d` to switch the bars or donuts to a solid style. Press `q`, `Esc`, or `Ctrl+C` to quit.
+Press `t` to switch between donuts, a table, and both. Press `b` or `d` to change how the bars or donuts are drawn. Press `q`, `Esc`, or `Ctrl+C` to quit.
 
 ## Options
 
@@ -36,7 +36,9 @@ hdspace --view both --bars solid --donuts solid
 | --- | --- | --- |
 | `-t`, `--view` | `t` | `donuts` (default), `table`, `both` |
 | `-b`, `--bars` | `b` | `hash` (default), `solid` |
-| `-d`, `--donuts` | `d` | `dots` (default), `solid` |
+| `-d`, `--donuts` | `d` | `dots` (default), `solid`, `smooth` |
+
+The `smooth` donuts are images, so they need iTerm2 or WezTerm, outside of tmux. Other terminals show dots instead.
 
 ## What It Shows
 

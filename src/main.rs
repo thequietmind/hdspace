@@ -1,5 +1,6 @@
 mod donut;
 mod drives;
+mod images;
 mod settings;
 mod table;
 mod text;
@@ -12,6 +13,7 @@ use clap::Parser;
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
+use images::{DonutImages, detect_cell_size};
 use settings::Settings;
 
 const REFRESH_INTERVAL: Duration = Duration::from_secs(2);
@@ -25,13 +27,18 @@ fn main() -> io::Result<()> {
 }
 
 fn run(terminal: &mut DefaultTerminal, mut settings: Settings) -> io::Result<()> {
+    let mut images = DonutImages::new(None);
+    let mut drives = drives::read_drives()?;
+
     loop {
-        let drives = drives::read_drives()?;
         let next_refresh = Instant::now() + REFRESH_INTERVAL;
 
         loop {
-            terminal
-                .draw(|frame| ui::render(&drives, &settings, frame.area(), frame.buffer_mut()))?;
+            images.set_cell_size(detect_cell_size());
+            terminal.draw(|frame| {
+                let area = frame.area();
+                ui::render(&drives, &settings, &mut images, area, frame.buffer_mut());
+            })?;
 
             if !event::poll(next_refresh.saturating_duration_since(Instant::now()))? {
                 break;
@@ -44,9 +51,17 @@ fn run(terminal: &mut DefaultTerminal, mut settings: Settings) -> io::Result<()>
                 }
                 if let KeyCode::Char(key) = key.code {
                     settings.handle_key(key);
+                    terminal.clear()?;
                 }
             }
         }
+
+        let updated_drives = drives::read_drives()?;
+        if updated_drives.len() != drives.len() {
+            // Images outside the new layout would otherwise stay on screen.
+            terminal.clear()?;
+        }
+        drives = updated_drives;
     }
 }
 

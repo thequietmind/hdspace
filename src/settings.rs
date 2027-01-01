@@ -101,7 +101,7 @@ mod tests {
     #[test]
     fn style_keys_toggle_back() {
         let mut settings = DEFAULTS;
-        for key in ['b', 'b', 'd', 'd'] {
+        for key in ['b', 'b', 'd', 'd', 'd'] {
             settings.handle_key(key);
         }
         assert_eq!(settings, DEFAULTS);

@@ -10,7 +10,8 @@ pub const DOTS_PER_COLUMN: u16 = 2;
 pub const DOTS_PER_ROW: u16 = 4;
 pub const HOLE_RATIO: f64 = 0.62;
 
-pub const FREE_COLOR: Color = Color::Rgb(68, 71, 90);
+pub const FREE_RGB: [u8; 3] = [68, 71, 90];
+pub const FREE_COLOR: Color = Color::Rgb(FREE_RGB[0], FREE_RGB[1], FREE_RGB[2]);
 const GRADIENT: [(f64, [u8; 3]); 3] = [
     (0.0, [80, 220, 140]),
     (0.6, [245, 205, 85]),
@@ -27,30 +28,44 @@ const QUADRANTS: [char; 16] = [
 
 #[derive(Debug, Clone, Copy, PartialEq, ValueEnum)]
 pub enum DonutStyle {
+    /// Braille dots
     Dots,
+    /// Blocky solid shapes
     Solid,
+    /// Images, in iTerm2 or WezTerm
+    Smooth,
 }
 
 impl DonutStyle {
     pub fn next(self) -> Self {
         match self {
             Self::Dots => Self::Solid,
-            Self::Solid => Self::Dots,
+            Self::Solid => Self::Smooth,
+            Self::Smooth => Self::Dots,
         }
     }
+}
 
+/// The characters that a donut is made of.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Glyphs {
+    Braille,
+    Quadrants,
+}
+
+impl Glyphs {
     /// The bit that each part of a character sets, by row and column.
     fn bits(self) -> &'static [[u8; 2]] {
         match self {
-            Self::Dots => &BRAILLE_BITS,
-            Self::Solid => &QUADRANT_BITS,
+            Self::Braille => &BRAILLE_BITS,
+            Self::Quadrants => &QUADRANT_BITS,
         }
     }
 
     fn symbol(self, pattern: u8) -> char {
         match self {
-            Self::Dots => char::from_u32(BRAILLE_BLANK + u32::from(pattern)).unwrap_or(' '),
-            Self::Solid => QUADRANTS[usize::from(pattern)],
+            Self::Braille => char::from_u32(BRAILLE_BLANK + u32::from(pattern)).unwrap_or(' '),
+            Self::Quadrants => QUADRANTS[usize::from(pattern)],
         }
     }
 }
@@ -58,7 +73,7 @@ impl DonutStyle {
 /// A ring filled clockwise from the top.
 pub struct Donut {
     pub used_ratio: f64,
-    pub style: DonutStyle,
+    pub glyphs: Glyphs,
 }
 
 /// The parts of one character that the ring covers.
@@ -74,7 +89,7 @@ impl Donut {
         let center_x = f64::from(area.width * DOTS_PER_COLUMN) / 2.0;
         let center_y = f64::from(area.height * DOTS_PER_ROW) / 2.0;
         let radius = center_x.min(center_y);
-        let bits = self.style.bits();
+        let bits = self.glyphs.bits();
         let part_height = f64::from(DOTS_PER_ROW) / bits.len() as f64;
 
         let mut coverage = Coverage::default();
@@ -117,16 +132,19 @@ impl Widget for Donut {
                 let cell = &mut buf[(area.x + column, area.y + row)];
                 match first_used_fraction.map(gradient_color) {
                     // A fully covered block can show both colors, one as its background.
-                    Some(used_color) if self.style.symbol(pattern) == '█' && free_pattern != 0 => {
-                        cell.set_char(self.style.symbol(used_pattern))
+                    Some(used_color) if self.glyphs.symbol(pattern) == '█' && free_pattern != 0 =>
+                    {
+                        cell.set_char(self.glyphs.symbol(used_pattern))
                             .set_fg(used_color)
                             .set_bg(FREE_COLOR);
                     }
                     Some(used_color) if used_pattern.count_ones() >= free_pattern.count_ones() => {
-                        cell.set_char(self.style.symbol(pattern)).set_fg(used_color);
+                        cell.set_char(self.glyphs.symbol(pattern))
+                            .set_fg(used_color);
                     }
                     _ => {
-                        cell.set_char(self.style.symbol(pattern)).set_fg(FREE_COLOR);
+                        cell.set_char(self.glyphs.symbol(pattern))
+                            .set_fg(FREE_COLOR);
                     }
                 }
             }
@@ -134,11 +152,15 @@ impl Widget for Donut {
     }
 }
 
-fn clockwise_fraction(dx: f64, dy: f64) -> f64 {
+pub fn clockwise_fraction(dx: f64, dy: f64) -> f64 {
     dx.atan2(-dy).rem_euclid(TAU) / TAU
 }
 
 pub fn gradient_color(ratio: f64) -> Color {
+    Color::from(gradient_rgb(ratio))
+}
+
+pub fn gradient_rgb(ratio: f64) -> [u8; 3] {
     let ratio = ratio.clamp(0.0, 1.0);
     let segment = usize::from(ratio > GRADIENT[1].0);
     let (start, from) = GRADIENT[segment];
@@ -147,19 +169,19 @@ pub fn gradient_color(ratio: f64) -> Color {
     let blend = |i: usize| {
         (f64::from(from[i]) + (f64::from(to[i]) - f64::from(from[i])) * progress).round() as u8
     };
-    Color::Rgb(blend(0), blend(1), blend(2))
+    [blend(0), blend(1), blend(2)]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    const STYLES: [DonutStyle; 2] = [DonutStyle::Dots, DonutStyle::Solid];
+    const ALL_GLYPHS: [Glyphs; 2] = [Glyphs::Braille, Glyphs::Quadrants];
 
-    fn draw(used_ratio: f64, style: DonutStyle) -> Buffer {
+    fn draw(used_ratio: f64, glyphs: Glyphs) -> Buffer {
         let area = Rect::new(0, 0, 40, 20);
         let mut buf = Buffer::empty(area);
-        Donut { used_ratio, style }.render(area, &mut buf);
+        Donut { used_ratio, glyphs }.render(area, &mut buf);
         buf
     }
 
@@ -175,12 +197,12 @@ mod tests {
 
     #[test]
     fn colored_share_matches_used_ratio() {
-        for style in STYLES {
+        for glyphs in ALL_GLYPHS {
             for ratio in [0.0, 0.25, 0.5, 0.84, 1.0] {
-                let share = used_share(&draw(ratio, style));
+                let share = used_share(&draw(ratio, glyphs));
                 assert!(
                     (share - ratio).abs() < 0.03,
-                    "{style:?} {ratio} drew {share}"
+                    "{glyphs:?} {ratio} drew {share}"
                 );
             }
         }
@@ -188,8 +210,8 @@ mod tests {
 
     #[test]
     fn fills_clockwise_from_the_top() {
-        for style in STYLES {
-            let buf = draw(0.25, style);
+        for glyphs in ALL_GLYPHS {
+            let buf = draw(0.25, glyphs);
             assert_ne!(buf[(33, 4)].fg, FREE_COLOR);
             assert_eq!(buf[(6, 4)].fg, FREE_COLOR);
             assert_eq!(buf[(33, 15)].fg, FREE_COLOR);
@@ -198,20 +220,20 @@ mod tests {
 
     #[test]
     fn center_is_left_empty() {
-        for style in STYLES {
-            assert_eq!(draw(0.5, style)[(20, 10)].symbol(), " ");
+        for glyphs in ALL_GLYPHS {
+            assert_eq!(draw(0.5, glyphs)[(20, 10)].symbol(), " ");
         }
     }
 
     #[test]
     fn solid_style_fills_whole_characters() {
-        let buf = draw(1.0, DonutStyle::Solid);
+        let buf = draw(1.0, Glyphs::Quadrants);
         assert_eq!(buf[(3, 10)].symbol(), "█");
     }
 
     #[test]
     fn solid_style_splits_a_character_between_used_and_free() {
-        let buf = draw(0.1, DonutStyle::Solid);
+        let buf = draw(0.1, Glyphs::Quadrants);
         assert!(
             buf.content
                 .iter()
