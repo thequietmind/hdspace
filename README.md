@@ -29,23 +29,23 @@ Press `t` to switch between donuts, a table, and both. Press `b` or `d` to chang
 
 ## Options
 
-Start with donuts and the table together, both in the solid style:
+Start with only the table, with `duf`-style bars:
 
 ```shell
-hdspace --view both --bars solid --donuts solid
+hdspace --view table --bars hash
 ```
 
 | Option | Key | Values |
 | --- | --- | --- |
-| `-t`, `--view` | `t` | `donuts` (default), `table`, `both` |
-| `-b`, `--bars` | `b` | `hash` (default), `solid` |
-| `-d`, `--donuts` | `d` | `dots` (default), `solid`, `smooth` |
+| `-t`, `--view` | `t` | `both` (default), `donuts`, `table` |
+| `-b`, `--bars` | `b` | `solid` (default), `hash` |
+| `-d`, `--donuts` | `d` | `smooth` (default), `dots`, `solid` |
 
 The `smooth` donuts are images, so they need iTerm2 or WezTerm, outside of tmux. Other terminals show dots instead.
 
 ## What It Shows
 
-- One donut or table row per drive, refreshed every two seconds. Small windows show a plain list instead.
+- One donut or table row per drive, refreshed every two seconds. Windows too small for both show only the table, and very small ones show a plain list.
 - APFS volumes that share a container share free space, so they appear as one drive.
 - System volumes, simulator images, and anything else macOS hides from Finder are left out, as are network shares.
 - Free space excludes purgeable files, so Finder may report more.

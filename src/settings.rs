@@ -9,15 +9,15 @@ use crate::ui::View;
 #[command(version)]
 pub struct Settings {
     /// What to show first [key: t]
-    #[arg(short = 't', long, value_enum, default_value_t = View::Donuts)]
+    #[arg(short = 't', long, value_enum, default_value_t = View::Both)]
     pub view: View,
 
     /// How to draw the usage bars [key: b]
-    #[arg(short, long, value_enum, default_value_t = BarStyle::Hash)]
+    #[arg(short, long, value_enum, default_value_t = BarStyle::Solid)]
     pub bars: BarStyle,
 
     /// How to draw the donuts [key: d]
-    #[arg(short, long, value_enum, default_value_t = DonutStyle::Dots)]
+    #[arg(short, long, value_enum, default_value_t = DonutStyle::Smooth)]
     pub donuts: DonutStyle,
 }
 
@@ -37,9 +37,9 @@ mod tests {
     use super::*;
 
     const DEFAULTS: Settings = Settings {
-        view: View::Donuts,
-        bars: BarStyle::Hash,
-        donuts: DonutStyle::Dots,
+        view: View::Both,
+        bars: BarStyle::Solid,
+        donuts: DonutStyle::Smooth,
     };
 
     #[test]
@@ -50,12 +50,12 @@ mod tests {
     #[test]
     fn arguments_choose_the_starting_look() {
         let expected = Settings {
-            view: View::Both,
-            bars: BarStyle::Solid,
-            donuts: DonutStyle::Solid,
+            view: View::Table,
+            bars: BarStyle::Hash,
+            donuts: DonutStyle::Dots,
         };
-        let long = "hdspace --view both --bars solid --donuts solid";
-        let short = "hdspace -t both -b solid -d solid";
+        let long = "hdspace --view table --bars hash --donuts dots";
+        let short = "hdspace -t table -b hash -d dots";
         for command in [long, short] {
             let parsed = Settings::try_parse_from(command.split(' ')).unwrap();
             assert_eq!(parsed, expected);
@@ -77,21 +77,21 @@ mod tests {
         assert_eq!(
             after('t'),
             Settings {
-                view: View::Table,
+                view: View::Donuts,
                 ..DEFAULTS
             }
         );
         assert_eq!(
             after('b'),
             Settings {
-                bars: BarStyle::Solid,
+                bars: BarStyle::Hash,
                 ..DEFAULTS
             }
         );
         assert_eq!(
             after('d'),
             Settings {
-                donuts: DonutStyle::Solid,
+                donuts: DonutStyle::Dots,
                 ..DEFAULTS
             }
         );

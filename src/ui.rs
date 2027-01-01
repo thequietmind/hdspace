@@ -91,7 +91,8 @@ pub fn render(
 }
 
 fn help_text(settings: &Settings, images: &DonutImages, width: u16) -> &'static str {
-    const NO_IMAGES: &str = "smooth donuts need iTerm2 or WezTerm, showing dots · d: donuts";
+    const NO_IMAGES: &str =
+        "hdspace · t: view · b: bars · d: donuts (smooth needs iTerm2/WezTerm) · q: quit";
     const FULL: &str = "hdspace · t: view · b: bars · d: donuts · q: quit";
     const SHORT: &str = "hdspace · t: view · q: quit";
 
@@ -449,7 +450,7 @@ mod tests {
             bars: BarStyle::Hash,
             donuts: DonutStyle::Smooth,
         };
-        let area = Rect::new(0, 0, 100, 30);
+        let area = Rect::new(0, 0, 80, 24);
         let mut buf = Buffer::empty(area);
         render(
             &drives(2),
@@ -460,7 +461,8 @@ mod tests {
         );
         let screen: String = buf.content.iter().map(|cell| cell.symbol()).collect();
         assert!(screen.contains('⣿'));
-        assert!(screen.contains("smooth donuts need iTerm2"));
+        assert!(screen.contains("smooth needs iTerm2/WezTerm"));
+        assert!(screen.contains("q: quit"));
     }
 
     #[test]
