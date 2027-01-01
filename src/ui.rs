@@ -131,9 +131,7 @@ fn caption(drive: &Drive, width: u16) -> String {
 }
 
 fn render_center(drive: &Drive, donut: Rect, buf: &mut Buffer) {
-    let percent = Line::from(format_percent(drive))
-        .style(usage_style(drive))
-        .centered();
+    let percent = Line::from(format_percent(drive).set_style(usage_style(drive))).centered();
     let free = Line::from(format!("{} free", format_bytes(drive.free_bytes))).centered();
     let middle = donut.y + (donut.height - 1) / 2;
     let hole_columns = (f64::from(donut.width) * HOLE_RATIO) as usize;
@@ -232,6 +230,26 @@ mod tests {
         }
         assert_eq!(screen.matches("4.2 TB of 5.0 TB used").count(), 6);
         assert_eq!(screen.matches("800 GB free").count(), 6);
+    }
+
+    #[test]
+    fn center_text_does_not_recolor_the_ring() {
+        let drive = &drives(1)[0];
+        let area = Rect::new(0, 0, 40, 20);
+        let mut ring = Buffer::empty(area);
+        Donut {
+            used_ratio: drive.used_ratio(),
+        }
+        .render(area, &mut ring);
+
+        let mut with_text = ring.clone();
+        render_center(drive, area, &mut with_text);
+
+        for (before, after) in ring.content.iter().zip(&with_text.content) {
+            if before.symbol() != " " {
+                assert_eq!(before, after);
+            }
+        }
     }
 
     #[test]
