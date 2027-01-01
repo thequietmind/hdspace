@@ -177,7 +177,7 @@ fn render_both(
 }
 
 fn best_grid(count: u16, area: Rect) -> Grid {
-    (1..=count)
+    let mut grid = (1..=count)
         .map(|columns| {
             let rows = count.div_ceil(columns);
             let available_columns = (area.width / columns).saturating_sub(GAP_COLUMNS);
@@ -191,7 +191,13 @@ fn best_grid(count: u16, area: Rect) -> Grid {
             }
         })
         .max_by_key(|grid| grid.donut_rows)
-        .expect("there is at least one drive")
+        .expect("there is at least one drive");
+
+    // An even number of rows has no middle row for the percentage.
+    if grid.donut_rows > MIN_DONUT_ROWS && grid.donut_rows.is_multiple_of(2) {
+        grid.donut_rows -= 1;
+    }
+    grid
 }
 
 fn render_grid(
@@ -410,6 +416,25 @@ mod tests {
             if before.symbol() != " " {
                 assert_eq!(before, after);
             }
+        }
+    }
+
+    #[test]
+    fn percentage_is_in_the_middle_row_of_the_donut() {
+        let width = 150;
+        for height in 11..=45 {
+            let screen: Vec<char> = screen(&drives(1), View::Donuts, width, height)
+                .chars()
+                .collect();
+            let rows: Vec<String> = screen
+                .chunks(usize::from(width))
+                .map(String::from_iter)
+                .collect();
+            let is_ring = |row: &String| row.contains(|c| ('\u{2801}'..='\u{28ff}').contains(&c));
+            let top = rows.iter().position(is_ring).unwrap();
+            let bottom = rows.iter().rposition(is_ring).unwrap();
+            let percentage = rows.iter().position(|row| row.contains("84%")).unwrap();
+            assert_eq!(percentage - top, bottom - percentage, "height {height}");
         }
     }
 
