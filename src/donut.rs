@@ -9,7 +9,7 @@ pub const DOTS_PER_COLUMN: u16 = 2;
 pub const DOTS_PER_ROW: u16 = 4;
 pub const HOLE_RATIO: f64 = 0.62;
 
-const FREE_COLOR: Color = Color::Rgb(68, 71, 90);
+pub const FREE_COLOR: Color = Color::Rgb(68, 71, 90);
 const GRADIENT: [(f64, [u8; 3]); 3] = [
     (0.0, [80, 220, 140]),
     (0.6, [245, 205, 85]),
@@ -17,56 +17,117 @@ const GRADIENT: [(f64, [u8; 3]); 3] = [
 ];
 
 const BRAILLE_BLANK: u32 = 0x2800;
-const BRAILLE_BITS: [[u32; 2]; 4] = [[0x01, 0x08], [0x02, 0x10], [0x04, 0x20], [0x40, 0x80]];
+const BRAILLE_BITS: [[u8; 2]; 4] = [[0x01, 0x08], [0x02, 0x10], [0x04, 0x20], [0x40, 0x80]];
+
+const QUADRANT_BITS: [[u8; 2]; 2] = [[1, 2], [4, 8]];
+const QUADRANTS: [char; 16] = [
+    ' ', '▘', '▝', '▀', '▖', '▌', '▞', '▛', '▗', '▚', '▐', '▜', '▄', '▙', '▟', '█',
+];
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum DonutStyle {
+    Dots,
+    Solid,
+}
+
+impl DonutStyle {
+    pub fn next(self) -> Self {
+        match self {
+            Self::Dots => Self::Solid,
+            Self::Solid => Self::Dots,
+        }
+    }
+
+    /// The bit that each part of a character sets, by row and column.
+    fn bits(self) -> &'static [[u8; 2]] {
+        match self {
+            Self::Dots => &BRAILLE_BITS,
+            Self::Solid => &QUADRANT_BITS,
+        }
+    }
+
+    fn symbol(self, pattern: u8) -> char {
+        match self {
+            Self::Dots => char::from_u32(BRAILLE_BLANK + u32::from(pattern)).unwrap_or(' '),
+            Self::Solid => QUADRANTS[usize::from(pattern)],
+        }
+    }
+}
 
 /// A ring filled clockwise from the top.
 pub struct Donut {
     pub used_ratio: f64,
+    pub style: DonutStyle,
+}
+
+/// The parts of one character that the ring covers.
+#[derive(Default)]
+struct Coverage {
+    used_pattern: u8,
+    free_pattern: u8,
+    first_used_fraction: Option<f64>,
+}
+
+impl Donut {
+    fn coverage(&self, area: Rect, column: u16, row: u16) -> Coverage {
+        let center_x = f64::from(area.width * DOTS_PER_COLUMN) / 2.0;
+        let center_y = f64::from(area.height * DOTS_PER_ROW) / 2.0;
+        let radius = center_x.min(center_y);
+        let bits = self.style.bits();
+        let part_height = f64::from(DOTS_PER_ROW) / bits.len() as f64;
+
+        let mut coverage = Coverage::default();
+        for (part_row, row_bits) in bits.iter().enumerate() {
+            for (part_column, bit) in row_bits.iter().enumerate() {
+                let x = f64::from(column * DOTS_PER_COLUMN) + part_column as f64 + 0.5;
+                let y = f64::from(row * DOTS_PER_ROW) + (part_row as f64 + 0.5) * part_height;
+                let (dx, dy) = (x - center_x, y - center_y);
+                let distance = dx.hypot(dy);
+                if distance > radius || distance < radius * HOLE_RATIO {
+                    continue;
+                }
+                let fraction = clockwise_fraction(dx, dy);
+                if fraction < self.used_ratio {
+                    coverage.used_pattern |= bit;
+                    coverage.first_used_fraction.get_or_insert(fraction);
+                } else {
+                    coverage.free_pattern |= bit;
+                }
+            }
+        }
+        coverage
+    }
 }
 
 impl Widget for Donut {
     fn render(self, area: Rect, buf: &mut Buffer) {
-        let center_x = f64::from(area.width * DOTS_PER_COLUMN) / 2.0;
-        let center_y = f64::from(area.height * DOTS_PER_ROW) / 2.0;
-        let radius = center_x.min(center_y);
-
         for row in 0..area.height {
             for column in 0..area.width {
-                let mut pattern = 0;
-                let mut used_fractions = Vec::new();
-                let mut free_dots = 0;
-
-                for (dot_row, bits) in BRAILLE_BITS.iter().enumerate() {
-                    for (dot_column, bit) in bits.iter().enumerate() {
-                        let x = f64::from(column * DOTS_PER_COLUMN) + dot_column as f64 + 0.5;
-                        let y = f64::from(row * DOTS_PER_ROW) + dot_row as f64 + 0.5;
-                        let (dx, dy) = (x - center_x, y - center_y);
-                        let distance = dx.hypot(dy);
-                        if distance > radius || distance < radius * HOLE_RATIO {
-                            continue;
-                        }
-                        pattern |= bit;
-                        let fraction = clockwise_fraction(dx, dy);
-                        if fraction < self.used_ratio {
-                            used_fractions.push(fraction);
-                        } else {
-                            free_dots += 1;
-                        }
-                    }
-                }
-
+                let Coverage {
+                    used_pattern,
+                    free_pattern,
+                    first_used_fraction,
+                } = self.coverage(area, column, row);
+                let pattern = used_pattern | free_pattern;
                 if pattern == 0 {
                     continue;
                 }
-                let color = if used_fractions.len() >= free_dots {
-                    gradient_color(used_fractions[0])
-                } else {
-                    FREE_COLOR
-                };
-                let symbol = char::from_u32(BRAILLE_BLANK + pattern).unwrap_or(' ');
-                buf[(area.x + column, area.y + row)]
-                    .set_char(symbol)
-                    .set_fg(color);
+
+                let cell = &mut buf[(area.x + column, area.y + row)];
+                match first_used_fraction.map(gradient_color) {
+                    // A fully covered block can show both colors, one as its background.
+                    Some(used_color) if self.style.symbol(pattern) == '█' && free_pattern != 0 => {
+                        cell.set_char(self.style.symbol(used_pattern))
+                            .set_fg(used_color)
+                            .set_bg(FREE_COLOR);
+                    }
+                    Some(used_color) if used_pattern.count_ones() >= free_pattern.count_ones() => {
+                        cell.set_char(self.style.symbol(pattern)).set_fg(used_color);
+                    }
+                    _ => {
+                        cell.set_char(self.style.symbol(pattern)).set_fg(FREE_COLOR);
+                    }
+                }
             }
         }
     }
@@ -92,10 +153,12 @@ pub fn gradient_color(ratio: f64) -> Color {
 mod tests {
     use super::*;
 
-    fn draw(used_ratio: f64) -> Buffer {
+    const STYLES: [DonutStyle; 2] = [DonutStyle::Dots, DonutStyle::Solid];
+
+    fn draw(used_ratio: f64, style: DonutStyle) -> Buffer {
         let area = Rect::new(0, 0, 40, 20);
         let mut buf = Buffer::empty(area);
-        Donut { used_ratio }.render(area, &mut buf);
+        Donut { used_ratio, style }.render(area, &mut buf);
         buf
     }
 
@@ -111,22 +174,47 @@ mod tests {
 
     #[test]
     fn colored_share_matches_used_ratio() {
-        for ratio in [0.0, 0.25, 0.5, 0.84, 1.0] {
-            let share = used_share(&draw(ratio));
-            assert!((share - ratio).abs() < 0.03, "{ratio} drew {share}");
+        for style in STYLES {
+            for ratio in [0.0, 0.25, 0.5, 0.84, 1.0] {
+                let share = used_share(&draw(ratio, style));
+                assert!(
+                    (share - ratio).abs() < 0.03,
+                    "{style:?} {ratio} drew {share}"
+                );
+            }
         }
     }
 
     #[test]
     fn fills_clockwise_from_the_top() {
-        let buf = draw(0.25);
-        assert_ne!(buf[(33, 4)].fg, FREE_COLOR);
-        assert_eq!(buf[(6, 4)].fg, FREE_COLOR);
-        assert_eq!(buf[(33, 15)].fg, FREE_COLOR);
+        for style in STYLES {
+            let buf = draw(0.25, style);
+            assert_ne!(buf[(33, 4)].fg, FREE_COLOR);
+            assert_eq!(buf[(6, 4)].fg, FREE_COLOR);
+            assert_eq!(buf[(33, 15)].fg, FREE_COLOR);
+        }
     }
 
     #[test]
     fn center_is_left_empty() {
-        assert_eq!(draw(0.5)[(20, 10)].symbol(), " ");
+        for style in STYLES {
+            assert_eq!(draw(0.5, style)[(20, 10)].symbol(), " ");
+        }
+    }
+
+    #[test]
+    fn solid_style_fills_whole_characters() {
+        let buf = draw(1.0, DonutStyle::Solid);
+        assert_eq!(buf[(3, 10)].symbol(), "█");
+    }
+
+    #[test]
+    fn solid_style_splits_a_character_between_used_and_free() {
+        let buf = draw(0.1, DonutStyle::Solid);
+        assert!(
+            buf.content
+                .iter()
+                .any(|cell| cell.fg != FREE_COLOR && cell.bg == FREE_COLOR)
+        );
     }
 }

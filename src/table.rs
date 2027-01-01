@@ -1,10 +1,10 @@
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
-use ratatui::style::{Styled, Stylize};
+use ratatui::style::{Color, Styled, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Widget;
 
-use crate::donut::gradient_color;
+use crate::donut::{FREE_COLOR, gradient_color};
 use crate::drives::Drive;
 use crate::text::{MUTED, format_bytes, format_percent, usage_style};
 
@@ -17,16 +17,37 @@ const MAX_BAR_WIDTH: usize = 40;
 const CELL_PADDING: usize = 2;
 const FRAME_ROWS: usize = 4;
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum BarStyle {
+    Hash,
+    Solid,
+}
+
+impl BarStyle {
+    pub fn next(self) -> Self {
+        match self {
+            Self::Hash => Self::Solid,
+            Self::Solid => Self::Hash,
+        }
+    }
+}
+
 /// A bordered table with a usage bar per drive, styled after duf.
 pub struct DriveTable<'a> {
     drives: &'a [Drive],
     widths: [usize; COLUMNS],
+    bar_style: BarStyle,
     bar_width: Option<usize>,
 }
 
 impl<'a> DriveTable<'a> {
     /// Returns `None` when the table cannot fit, even without usage bars.
-    pub fn fitting(drives: &'a [Drive], width: u16, height: u16) -> Option<Self> {
+    pub fn fitting(
+        drives: &'a [Drive],
+        bar_style: BarStyle,
+        width: u16,
+        height: u16,
+    ) -> Option<Self> {
         let widest = |header: &str, value: fn(&Drive) -> String| {
             drives
                 .iter()
@@ -42,6 +63,7 @@ impl<'a> DriveTable<'a> {
                 widest(HEADERS[3], |drive| format_bytes(drive.free_bytes)),
                 PERCENT_WIDTH,
             ],
+            bar_style,
             bar_width: None,
         };
 
@@ -86,9 +108,9 @@ impl<'a> DriveTable<'a> {
         let [name, size, used, free, _] = self.widths;
         let name_padding = " ".repeat(name - Span::raw(&drive.name).width());
 
-        let mut usage = self
-            .bar_width
-            .map_or_else(Vec::new, |width| usage_bar(drive.used_ratio(), width));
+        let mut usage = self.bar_width.map_or_else(Vec::new, |width| {
+            usage_bar(drive.used_ratio(), self.bar_style, width)
+        });
         usage.push(
             format!("{:>PERCENT_WIDTH$}", format_percent(drive)).set_style(usage_style(drive)),
         );
@@ -137,15 +159,41 @@ fn row(cells: Vec<Vec<Span<'static>>>) -> Line<'static> {
     Line::from(spans)
 }
 
-/// Includes the brackets in `width` and ends with a space.
-fn usage_bar(used_ratio: f64, width: usize) -> Vec<Span<'static>> {
-    let slots = width - BRACKETS_WIDTH;
-    let filled = ((used_ratio * slots as f64).round() as usize).min(slots);
+/// Fills `width` columns, including any brackets, and adds a space.
+fn usage_bar(used_ratio: f64, style: BarStyle, width: usize) -> Vec<Span<'static>> {
+    match style {
+        BarStyle::Hash => {
+            let mut spans = vec!["[".into()];
+            spans.extend(bar_slots(
+                used_ratio,
+                width - BRACKETS_WIDTH,
+                "#",
+                ".",
+                MUTED,
+            ));
+            spans.push("] ".into());
+            spans
+        }
+        BarStyle::Solid => {
+            let mut spans = bar_slots(used_ratio, width, "■", "■", FREE_COLOR);
+            spans.push(" ".into());
+            spans
+        }
+    }
+}
 
-    let mut spans = vec!["[".into()];
-    spans.extend((0..filled).map(|slot| "#".fg(gradient_color(slot as f64 / slots as f64))));
-    spans.push(".".repeat(slots - filled).fg(MUTED));
-    spans.push("] ".into());
+fn bar_slots(
+    used_ratio: f64,
+    slots: usize,
+    used_symbol: &'static str,
+    free_symbol: &str,
+    free_color: Color,
+) -> Vec<Span<'static>> {
+    let filled = ((used_ratio * slots as f64).round() as usize).min(slots);
+    let mut spans: Vec<_> = (0..filled)
+        .map(|slot| used_symbol.fg(gradient_color(slot as f64 / slots as f64)))
+        .collect();
+    spans.push(free_symbol.repeat(slots - filled).fg(free_color));
     spans
 }
 
@@ -164,7 +212,7 @@ mod tests {
     fn rows(drives: &[Drive], width: u16, height: u16) -> Option<Vec<String>> {
         let area = Rect::new(0, 0, width, height);
         let mut buf = Buffer::empty(area);
-        DriveTable::fitting(drives, width, height)?.render(area, &mut buf);
+        DriveTable::fitting(drives, BarStyle::Hash, width, height)?.render(area, &mut buf);
         Some(
             buf.content
                 .chunks(usize::from(width))
@@ -193,6 +241,24 @@ mod tests {
     }
 
     #[test]
+    fn both_bar_styles_take_the_same_width() {
+        for ratio in [0.0, 0.5, 1.0] {
+            for style in [BarStyle::Hash, BarStyle::Solid] {
+                assert_eq!(Line::from(usage_bar(ratio, style, 20)).width(), 21);
+            }
+        }
+    }
+
+    #[test]
+    fn solid_bar_draws_free_space_as_a_dim_track() {
+        let bar = usage_bar(0.75, BarStyle::Solid, 20);
+        let is_free = |span: &&Span| span.style.fg == Some(FREE_COLOR);
+        let free: Vec<_> = bar.iter().filter(is_free).collect();
+        assert_eq!(free.len(), 1);
+        assert_eq!(free[0].content, "■".repeat(5));
+    }
+
+    #[test]
     fn narrow_table_drops_the_bars() {
         let rows = rows(&[drive("External", 0)], 46, 5).unwrap();
         assert!(rows[3].contains("│ 100% │"));
@@ -204,7 +270,7 @@ mod tests {
         let drives = [drive("写真", 0), drive("Work", 0)];
         let area = Rect::new(0, 0, 60, 6);
         let mut buf = Buffer::empty(area);
-        DriveTable::fitting(&drives, area.width, area.height)
+        DriveTable::fitting(&drives, BarStyle::Hash, area.width, area.height)
             .unwrap()
             .render(area, &mut buf);
         let borders = |y| -> Vec<u16> {

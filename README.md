@@ -22,7 +22,7 @@ Install it as a command you can run from anywhere:
 cargo install --path .
 ```
 
-Press `t` to switch between donuts, a table, and both. Press `q`, `Esc`, or `Ctrl+C` to quit.
+Press `t` to switch between donuts, a table, and both. Press `b` or `d` to switch the bars or donuts to a solid style. Press `q`, `Esc`, or `Ctrl+C` to quit.
 
 ## What It Shows
 
