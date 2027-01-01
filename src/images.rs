@@ -9,6 +9,7 @@ use base64::engine::general_purpose::STANDARD;
 use ratatui::buffer::{Buffer, CellDiffOption};
 use ratatui::crossterm::terminal;
 use ratatui::layout::Rect;
+use ratatui::style::Color;
 
 use crate::donut::{FREE_RGB, HOLE_RATIO, clockwise_fraction, gradient_rgb};
 
@@ -36,6 +37,7 @@ struct DonutKey {
     rows: u16,
     ratio_step: u16,
     text: Rect,
+    backdrop: Option<[u8; 3]>,
 }
 
 /// Part of a donut, positioned relative to its top left corner.
@@ -77,6 +79,7 @@ impl DonutImages {
                 y: text.y - area.y,
                 ..text
             },
+            backdrop: backdrop(buf[area.as_position()].bg),
         };
         if self.cache.len() >= MAX_CACHED_DONUTS && !self.cache.contains_key(&key) {
             self.cache.clear();
@@ -124,6 +127,7 @@ fn draw_pieces(key: DonutKey, cell_size: CellSize) -> Vec<Piece> {
         cell_width: (cell_size.width * scale).round() as u32,
         cell_height: (cell_size.height * scale).round() as u32,
         used_ratio: f64::from(key.ratio_step) / RATIO_STEPS,
+        backdrop: key.backdrop,
     };
     areas_around(key.text, key.columns, key.rows)
         .into_iter()
@@ -132,6 +136,28 @@ fn draw_pieces(key: DonutKey, cell_size: CellSize) -> Vec<Piece> {
             escape_sequence: image_sequence(&image.png(area), area),
         })
         .collect()
+}
+
+/// iTerm2 shows its own background through transparent pixels, even in cells with
+/// another background, so images have to include that color themselves.
+fn backdrop(background: Color) -> Option<[u8; 3]> {
+    match background {
+        Color::Rgb(red, green, blue) => Some([red, green, blue]),
+        _ => None,
+    }
+}
+
+fn blend_over([red, green, blue, opacity]: [u8; 4], backdrop: [u8; 3]) -> [u8; 4] {
+    let opacity = f64::from(opacity) / 255.0;
+    let blend = |color: u8, behind: u8| {
+        (f64::from(color) * opacity + f64::from(behind) * (1.0 - opacity)).round() as u8
+    };
+    [
+        blend(red, backdrop[0]),
+        blend(green, backdrop[1]),
+        blend(blue, backdrop[2]),
+        255,
+    ]
 }
 
 fn areas_around(text: Rect, columns: u16, rows: u16) -> Vec<Rect> {
@@ -191,6 +217,7 @@ struct DonutImage {
     cell_width: u32,
     cell_height: u32,
     used_ratio: f64,
+    backdrop: Option<[u8; 3]>,
 }
 
 impl DonutImage {
@@ -202,7 +229,11 @@ impl DonutImage {
 
         let pixels: Vec<u8> = (top..top + height)
             .flat_map(|y| (left..left + width).map(move |x| (x, y)))
-            .flat_map(|(x, y)| self.pixel(x, y))
+            .flat_map(|(x, y)| {
+                let pixel = self.pixel(x, y);
+                self.backdrop
+                    .map_or(pixel, |backdrop| blend_over(pixel, backdrop))
+            })
             .collect();
 
         let mut png = Vec::new();
@@ -272,6 +303,7 @@ fn edge_coverage(distance: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ratatui::style::Style;
 
     const CELL_SIZE: CellSize = CellSize {
         width: 8.0,
@@ -285,6 +317,7 @@ mod tests {
             cell_width: 8,
             cell_height: 18,
             used_ratio,
+            backdrop: None,
         }
     }
 
@@ -320,6 +353,35 @@ mod tests {
         let image = image(0.5);
         let blended = (0..320).any(|x| (1..255).contains(&image.pixel(x, 60)[3]));
         assert!(blended);
+    }
+
+    fn rendered_pixels(background: Color) -> Vec<[u8; 4]> {
+        let area = Rect::new(0, 0, 20, 10);
+        let mut buf = Buffer::empty(area);
+        buf.set_style(area, Style::new().bg(background));
+        DonutImages::new(Some(CELL_SIZE)).render(0.5, Rect::new(8, 4, 3, 1), area, &mut buf);
+
+        let (_, image) = buf[(0, 0)].symbol().rsplit_once(':').unwrap();
+        let (encoded, _) = image.split_once('\x07').unwrap();
+        let png = STANDARD.decode(encoded).unwrap();
+        let mut reader = png::Decoder::new(std::io::Cursor::new(png))
+            .read_info()
+            .unwrap();
+        let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
+        reader.next_frame(&mut pixels).unwrap();
+        pixels.as_chunks::<4>().0.to_vec()
+    }
+
+    #[test]
+    fn images_are_opaque_over_a_colored_background() {
+        let pixels = rendered_pixels(Color::Rgb(1, 2, 3));
+        assert_eq!(pixels[0], [1, 2, 3, 255]);
+        assert!(pixels.iter().all(|pixel| pixel[3] == 255));
+    }
+
+    #[test]
+    fn images_are_transparent_over_the_terminal_background() {
+        assert_eq!(rendered_pixels(Color::Reset)[0], [0; 4]);
     }
 
     #[test]

@@ -2,7 +2,7 @@ use clap::Parser;
 
 use crate::donut::DonutStyle;
 use crate::table::BarStyle;
-use crate::ui::View;
+use crate::ui::{Background, View};
 
 /// Your hard drives, in HD: live donut charts and usage bars.
 #[derive(Debug, Clone, Copy, PartialEq, Parser)]
@@ -19,6 +19,10 @@ pub struct Settings {
     /// How to draw the donuts [key: d]
     #[arg(short, long, value_enum, default_value_t = DonutStyle::Smooth)]
     pub donuts: DonutStyle,
+
+    /// What to draw behind everything
+    #[arg(long, value_enum, default_value_t = Background::Black)]
+    pub background: Background,
 }
 
 impl Settings {
@@ -40,6 +44,7 @@ mod tests {
         view: View::Both,
         bars: BarStyle::Solid,
         donuts: DonutStyle::Smooth,
+        background: Background::Black,
     };
 
     #[test]
@@ -53,9 +58,10 @@ mod tests {
             view: View::Table,
             bars: BarStyle::Hash,
             donuts: DonutStyle::Dots,
+            background: Background::Terminal,
         };
-        let long = "hdspace --view table --bars hash --donuts dots";
-        let short = "hdspace -t table -b hash -d dots";
+        let long = "hdspace --view table --bars hash --donuts dots --background terminal";
+        let short = "hdspace -t table -b hash -d dots --background terminal";
         for command in [long, short] {
             let parsed = Settings::try_parse_from(command.split(' ')).unwrap();
             assert_eq!(parsed, expected);

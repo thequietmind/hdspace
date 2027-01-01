@@ -40,6 +40,7 @@ hdspace --view table --bars hash
 | `-t`, `--view` | `t` | `both` (default), `donuts`, `table` |
 | `-b`, `--bars` | `b` | `solid` (default), `hash` |
 | `-d`, `--donuts` | `d` | `smooth` (default), `dots`, `solid` |
+| `--background` | | `black` (default), `terminal` (your terminal's own background) |
 
 The `smooth` donuts are images, so they need iTerm2 or WezTerm, outside of tmux. Other terminals show dots instead.
 

@@ -1,7 +1,7 @@
 use clap::ValueEnum;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Flex, Layout, Rect};
-use ratatui::style::{Styled, Stylize};
+use ratatui::style::{Color, Style, Styled, Stylize};
 use ratatui::text::Line;
 use ratatui::widgets::Widget;
 
@@ -11,6 +11,10 @@ use crate::images::DonutImages;
 use crate::settings::Settings;
 use crate::table::DriveTable;
 use crate::text::{MUTED, format_bytes, format_percent, usage_style};
+
+// Not `Color::Black`, which terminal themes can redefine.
+const BLACK: Color = Color::Rgb(0, 0, 0);
+const TEXT_ON_BLACK: Color = Color::Rgb(230, 230, 230);
 
 const NAME_ROWS: u16 = 1;
 const CAPTION_ROWS: u16 = 1;
@@ -36,6 +40,13 @@ impl View {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, ValueEnum)]
+pub enum Background {
+    Black,
+    /// The terminal's own background
+    Terminal,
+}
+
 struct Grid {
     columns: u16,
     rows: u16,
@@ -57,6 +68,9 @@ pub fn render(
 ) {
     if area.is_empty() {
         return;
+    }
+    if settings.background == Background::Black {
+        buf.set_style(area, Style::new().fg(TEXT_ON_BLACK).bg(BLACK));
     }
     let body = Rect {
         height: area.height - 1,
@@ -323,6 +337,7 @@ mod tests {
             view,
             bars: BarStyle::Hash,
             donuts: DonutStyle::Dots,
+            background: Background::Black,
         };
         render(
             drives,
@@ -332,6 +347,39 @@ mod tests {
             &mut buf,
         );
         buf.content.iter().map(|cell| cell.symbol()).collect()
+    }
+
+    fn rendered_with(background: Background) -> Buffer {
+        let area = Rect::new(0, 0, 150, 45);
+        let mut buf = Buffer::empty(area);
+        let settings = Settings {
+            view: View::Both,
+            bars: BarStyle::Solid,
+            donuts: DonutStyle::Dots,
+            background,
+        };
+        render(
+            &drives(2),
+            &settings,
+            &mut DonutImages::new(None),
+            area,
+            &mut buf,
+        );
+        buf
+    }
+
+    #[test]
+    fn black_background_fills_the_window_and_keeps_text_light() {
+        let buf = rendered_with(Background::Black);
+        assert!(buf.content.iter().all(|cell| cell.bg == BLACK));
+        assert!(buf.content.iter().all(|cell| cell.fg != Color::Reset));
+    }
+
+    #[test]
+    fn terminal_background_is_left_alone() {
+        let buf = rendered_with(Background::Terminal);
+        assert!(buf.content.iter().all(|cell| cell.bg == Color::Reset));
+        assert!(buf.content.iter().any(|cell| cell.fg == Color::Reset));
     }
 
     #[test]
@@ -449,6 +497,7 @@ mod tests {
             view: View::Donuts,
             bars: BarStyle::Hash,
             donuts: DonutStyle::Smooth,
+            background: Background::Black,
         };
         let area = Rect::new(0, 0, 80, 24);
         let mut buf = Buffer::empty(area);
@@ -471,6 +520,7 @@ mod tests {
             view: View::Both,
             bars: BarStyle::Solid,
             donuts: DonutStyle::Smooth,
+            background: Background::Black,
         };
         let cell_size = CellSize {
             width: 1.0,
