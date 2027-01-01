@@ -1,3 +1,4 @@
+use clap::ValueEnum;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Styled, Stylize};
@@ -17,7 +18,7 @@ const MAX_BAR_WIDTH: usize = 40;
 const CELL_PADDING: usize = 2;
 const FRAME_ROWS: usize = 4;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, ValueEnum)]
 pub enum BarStyle {
     Hash,
     Solid,

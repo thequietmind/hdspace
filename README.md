@@ -24,6 +24,20 @@ cargo install --path .
 
 Press `t` to switch between donuts, a table, and both. Press `b` or `d` to switch the bars or donuts to a solid style. Press `q`, `Esc`, or `Ctrl+C` to quit.
 
+## Options
+
+Start with donuts and the table together, both in the solid style:
+
+```shell
+hdspace --view both --bars solid --donuts solid
+```
+
+| Option | Key | Values |
+| --- | --- | --- |
+| `-t`, `--view` | `t` | `donuts` (default), `table`, `both` |
+| `-b`, `--bars` | `b` | `hash` (default), `solid` |
+| `-d`, `--donuts` | `d` | `dots` (default), `solid` |
+
 ## What It Shows
 
 - One donut or table row per drive, refreshed every two seconds. Small windows show a plain list instead.

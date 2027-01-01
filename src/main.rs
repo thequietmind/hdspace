@@ -8,30 +8,23 @@ mod ui;
 use std::io;
 use std::time::{Duration, Instant};
 
+use clap::Parser;
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
-use donut::DonutStyle;
 use settings::Settings;
-use table::BarStyle;
-use ui::View;
 
 const REFRESH_INTERVAL: Duration = Duration::from_secs(2);
 
 fn main() -> io::Result<()> {
+    let settings = Settings::parse();
     let mut terminal = ratatui::try_init()?;
-    let result = run(&mut terminal);
+    let result = run(&mut terminal, settings);
     ratatui::restore();
     result
 }
 
-fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
-    let mut settings = Settings {
-        view: View::Donuts,
-        bars: BarStyle::Hash,
-        donuts: DonutStyle::Dots,
-    };
-
+fn run(terminal: &mut DefaultTerminal, mut settings: Settings) -> io::Result<()> {
     loop {
         let drives = drives::read_drives()?;
         let next_refresh = Instant::now() + REFRESH_INTERVAL;

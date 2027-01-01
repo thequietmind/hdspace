@@ -1,3 +1,4 @@
+use clap::ValueEnum;
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Flex, Layout, Rect};
 use ratatui::style::{Styled, Stylize};
@@ -17,7 +18,7 @@ const EXTRA_TABLE_GAP_ROWS: u16 = 2;
 const GAP_COLUMNS: u16 = 2;
 const MIN_DONUT_ROWS: u16 = 6;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, ValueEnum)]
 pub enum View {
     Donuts,
     Table,
