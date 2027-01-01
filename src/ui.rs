@@ -21,7 +21,7 @@ const CAPTION_ROWS: u16 = 1;
 const GAP_ROWS: u16 = 1;
 const EXTRA_TABLE_GAP_ROWS: u16 = 2;
 const GAP_COLUMNS: u16 = 2;
-const MIN_DONUT_ROWS: u16 = 6;
+const MIN_DONUT_ROWS: u16 = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, ValueEnum)]
 pub enum View {
@@ -194,7 +194,7 @@ fn best_grid(count: u16, area: Rect) -> Grid {
         .expect("there is at least one drive");
 
     // An even number of rows has no middle row for the percentage.
-    if grid.donut_rows > MIN_DONUT_ROWS && grid.donut_rows.is_multiple_of(2) {
+    if grid.donut_rows > 0 && grid.donut_rows.is_multiple_of(2) {
         grid.donut_rows -= 1;
     }
     grid
@@ -422,7 +422,7 @@ mod tests {
     #[test]
     fn percentage_is_in_the_middle_row_of_the_donut() {
         let width = 150;
-        for height in 11..=45 {
+        for height in 9..=45 {
             let screen: Vec<char> = screen(&drives(1), View::Donuts, width, height)
                 .chars()
                 .collect();
