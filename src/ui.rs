@@ -1,18 +1,36 @@
 use ratatui::buffer::Buffer;
-use ratatui::layout::Rect;
-use ratatui::style::{Color, Style, Styled, Stylize};
+use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::style::{Styled, Stylize};
 use ratatui::text::Line;
 use ratatui::widgets::Widget;
 
-use crate::donut::{DOTS_PER_COLUMN, DOTS_PER_ROW, Donut, HOLE_RATIO, gradient_color};
+use crate::donut::{DOTS_PER_COLUMN, DOTS_PER_ROW, Donut, HOLE_RATIO};
 use crate::drives::Drive;
+use crate::table::DriveTable;
+use crate::text::{MUTED, format_bytes, format_percent, usage_style};
 
 const NAME_ROWS: u16 = 1;
 const CAPTION_ROWS: u16 = 1;
 const GAP_ROWS: u16 = 1;
 const GAP_COLUMNS: u16 = 2;
 const MIN_DONUT_ROWS: u16 = 6;
-const MUTED: Color = Color::Rgb(140, 145, 165);
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum View {
+    Donuts,
+    Table,
+    Both,
+}
+
+impl View {
+    pub fn next(self) -> Self {
+        match self {
+            Self::Donuts => Self::Table,
+            Self::Table => Self::Both,
+            Self::Both => Self::Donuts,
+        }
+    }
+}
 
 struct Grid {
     columns: u16,
@@ -20,7 +38,7 @@ struct Grid {
     donut_rows: u16,
 }
 
-pub fn render(drives: &[Drive], area: Rect, buf: &mut Buffer) {
+pub fn render(drives: &[Drive], view: View, area: Rect, buf: &mut Buffer) {
     if area.is_empty() {
         return;
     }
@@ -33,7 +51,7 @@ pub fn render(drives: &[Drive], area: Rect, buf: &mut Buffer) {
         height: 1,
         ..area
     };
-    Line::from("hdspace · q to quit")
+    Line::from("hdspace · t: view · q: quit")
         .fg(MUTED)
         .centered()
         .render(footer, buf);
@@ -43,12 +61,50 @@ pub fn render(drives: &[Drive], area: Rect, buf: &mut Buffer) {
         return;
     }
 
-    let grid = best_grid(drives.len() as u16, body);
-    if grid.donut_rows < MIN_DONUT_ROWS {
+    let rendered = match view {
+        View::Donuts => render_donuts(drives, body, buf),
+        View::Table => render_table(drives, body, buf),
+        View::Both => render_both(drives, body, buf) || render_table(drives, body, buf),
+    };
+    if !rendered {
         render_list(drives, body, buf);
-    } else {
-        render_grid(drives, &grid, body, buf);
     }
+}
+
+/// Returns `false` without drawing when the donuts do not fit.
+fn render_donuts(drives: &[Drive], area: Rect, buf: &mut Buffer) -> bool {
+    let grid = best_grid(drives.len() as u16, area);
+    if grid.donut_rows < MIN_DONUT_ROWS {
+        return false;
+    }
+    render_grid(drives, &grid, area, buf);
+    true
+}
+
+/// Returns `false` without drawing when the table does not fit.
+fn render_table(drives: &[Drive], area: Rect, buf: &mut Buffer) -> bool {
+    let Some(table) = DriveTable::fitting(drives, area.width, area.height) else {
+        return false;
+    };
+    table.render(area, buf);
+    true
+}
+
+/// Returns `false` without drawing when the donuts and table do not both fit.
+fn render_both(drives: &[Drive], area: Rect, buf: &mut Buffer) -> bool {
+    let Some(table) = DriveTable::fitting(drives, area.width, area.height) else {
+        return false;
+    };
+    let [donut_area, table_area] = Layout::vertical([
+        Constraint::Fill(1),
+        Constraint::Length(table.height() as u16),
+    ])
+    .areas(area);
+    if !render_donuts(drives, donut_area, buf) {
+        return false;
+    }
+    table.render(table_area, buf);
+    true
 }
 
 fn best_grid(count: u16, area: Rect) -> Grid {
@@ -177,30 +233,6 @@ fn render_list(drives: &[Drive], area: Rect, buf: &mut Buffer) {
     }
 }
 
-fn usage_style(drive: &Drive) -> Style {
-    Style::new().fg(gradient_color(drive.used_ratio())).bold()
-}
-
-fn format_percent(drive: &Drive) -> String {
-    format!("{:.0}%", drive.used_ratio() * 100.0)
-}
-
-/// Uses decimal units, like Finder.
-fn format_bytes(bytes: u64) -> String {
-    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
-    let mut value = bytes as f64;
-    let mut unit = 0;
-    while value >= 999.5 && unit < UNITS.len() - 1 {
-        value /= 1000.0;
-        unit += 1;
-    }
-    if unit == UNITS.len() - 1 {
-        format!("{value:.1} {}", UNITS[unit])
-    } else {
-        format!("{value:.0} {}", UNITS[unit])
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -215,16 +247,16 @@ mod tests {
             .collect()
     }
 
-    fn screen(drives: &[Drive], width: u16, height: u16) -> String {
+    fn screen(drives: &[Drive], view: View, width: u16, height: u16) -> String {
         let area = Rect::new(0, 0, width, height);
         let mut buf = Buffer::empty(area);
-        render(drives, area, &mut buf);
+        render(drives, view, area, &mut buf);
         buf.content.iter().map(|cell| cell.symbol()).collect()
     }
 
     #[test]
     fn every_drive_is_shown_in_a_roomy_window() {
-        let screen = screen(&drives(6), 150, 45);
+        let screen = screen(&drives(6), View::Donuts, 150, 45);
         for i in 0..6 {
             assert!(screen.contains(&format!("Drive{i}")));
         }
@@ -254,16 +286,16 @@ mod tests {
 
     #[test]
     fn captions_are_never_clipped() {
-        let standard = screen(&drives(6), 80, 24);
+        let standard = screen(&drives(6), View::Donuts, 80, 24);
         assert_eq!(standard.matches(" 4.2 TB of 5.0 TB ").count(), 6);
 
-        let narrow = screen(&drives(6), 15, 70);
+        let narrow = screen(&drives(6), View::Donuts, 15, 70);
         assert_eq!(narrow.matches(" 800 GB free ").count(), 6);
     }
 
     #[test]
     fn small_window_falls_back_to_a_list() {
-        let screen = screen(&drives(6), 40, 8);
+        let screen = screen(&drives(6), View::Donuts, 40, 8);
         assert_eq!(screen.matches("84%").count(), 6);
         assert!(!screen.contains("used"));
     }
@@ -274,17 +306,40 @@ mod tests {
             let drives = drives(count);
             for width in 0..90 {
                 for height in 0..40 {
-                    screen(&drives, width, height);
+                    for view in [View::Donuts, View::Table, View::Both] {
+                        screen(&drives, view, width, height);
+                    }
                 }
             }
         }
     }
 
     #[test]
-    fn bytes_use_finder_style_units() {
-        assert_eq!(format_bytes(0), "0 B");
-        assert_eq!(format_bytes(293_837_746_176), "294 GB");
-        assert_eq!(format_bytes(999_600_000_000), "1.0 TB");
-        assert_eq!(format_bytes(5_000_964_280_320), "5.0 TB");
+    fn table_view_shows_bars_without_donuts() {
+        let screen = screen(&drives(6), View::Table, 100, 30);
+        assert_eq!(screen.matches('[').count(), 6);
+        assert!(!screen.contains('⣿'));
+    }
+
+    #[test]
+    fn both_view_shows_donuts_and_table() {
+        let screen = screen(&drives(6), View::Both, 150, 45);
+        assert_eq!(screen.matches('[').count(), 6);
+        assert_eq!(screen.matches("4.2 TB of 5.0 TB").count(), 6);
+    }
+
+    #[test]
+    fn both_view_keeps_only_the_table_when_short() {
+        let screen = screen(&drives(6), View::Both, 80, 14);
+        assert_eq!(screen.matches('[').count(), 6);
+        assert!(!screen.contains('⣿'));
+    }
+
+    #[test]
+    fn switching_views_returns_to_the_start() {
+        let views = [View::Donuts, View::Table, View::Both, View::Donuts];
+        for pair in views.windows(2) {
+            assert_eq!(pair[0].next(), pair[1]);
+        }
     }
 }

@@ -1,6 +1,6 @@
 # hdspace
 
-Your hard drives, in HD: live donut charts of used and free space, right in the terminal.
+Your hard drives, in HD: live donut charts and usage bars, right in the terminal.
 
 ## Requirements
 
@@ -22,11 +22,11 @@ Install it as a command you can run from anywhere:
 cargo install --path .
 ```
 
-Press `q`, `Esc`, or `Ctrl+C` to quit.
+Press `t` to switch between donuts, a table, and both. Press `q`, `Esc`, or `Ctrl+C` to quit.
 
 ## What It Shows
 
-- One donut per drive, refreshed every two seconds. Small windows show a plain list instead.
+- One donut or table row per drive, refreshed every two seconds. Small windows show a plain list instead.
 - APFS volumes that share a container share free space, so they appear as one drive.
 - System volumes, simulator images, and anything else macOS hides from Finder are left out, as are network shares.
 - Free space excludes purgeable files, so Finder may report more.
